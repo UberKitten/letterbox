@@ -37,16 +37,17 @@ async function getAllFolders(
   const data: { value: any[] } = await res.json();
   const folders = data.value;
 
-  const withChildren = await Promise.all(
-    folders.map(async (folder: any) => {
-      if (folder.childFolderCount > 0) {
-        folder.childFolders = await getAllFolders(accessToken, folder.id);
-      }
-      return folder;
-    }),
-  );
+  // Recurse in small batches — Promise.all on every folder with children
+  // fans out beyond Graph's MailboxConcurrency limit and 429s with
+  // ApplicationThrottled (especially with deep / wide folder trees).
+  const childFetchers = folders
+    .filter((f: any) => f.childFolderCount > 0)
+    .map((folder: any) => async () => {
+      folder.childFolders = await getAllFolders(accessToken, folder.id);
+    });
+  await batchedPromises(childFetchers, 4);
 
-  return withChildren;
+  return folders;
 }
 
 function buildFilter(
