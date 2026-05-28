@@ -50,6 +50,12 @@ interface Props {
   articleThemeClass: string;
 }
 
+const SLIDE_MS = 260;
+const DISMISS_THRESHOLD = 120; // px drag before release dismisses
+const DISMISS_VELOCITY = 0.6; // px/ms — fling dismiss
+
+type SheetPhase = "opening" | "open" | "closing";
+
 export default function Feed(props: Props) {
   const [messages, setMessages] = createSignal<EmailMessage[]>([]);
   const [totalCount, setTotalCount] = createSignal(0);
@@ -57,6 +63,50 @@ export default function Feed(props: Props) {
   const [loadingMore, setLoadingMore] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [expanded, setExpanded] = createSignal<EmailMessage | null>(null);
+  // Animation state for the expanded sheet
+  const [sheetPhase, setSheetPhase] = createSignal<SheetPhase>("open");
+  const [dragOffset, setDragOffset] = createSignal(0); // current drag distance (px), 0 = at rest
+  const [dragging, setDragging] = createSignal(false);
+  let dragStartY = 0;
+  let dragStartTime = 0;
+  let dragPointerId: number | null = null;
+  let closeTimer: number | null = null;
+  let openRaf: number | null = null;
+
+  function openSheet(msg: EmailMessage) {
+    if (closeTimer != null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    if (openRaf != null) {
+      cancelAnimationFrame(openRaf);
+      openRaf = null;
+    }
+    setDragOffset(0);
+    setSheetPhase("opening");
+    setExpanded(msg);
+    // Next frame: flip to "open" so transition runs from translateY(100%) → 0
+    openRaf = requestAnimationFrame(() => {
+      openRaf = requestAnimationFrame(() => {
+        setSheetPhase("open");
+        openRaf = null;
+      });
+    });
+  }
+
+  const sheetClosing = () => sheetPhase() === "closing";
+
+  function closeSheet() {
+    if (sheetClosing() || !expanded()) return;
+    setSheetPhase("closing");
+    setDragging(false);
+    closeTimer = window.setTimeout(() => {
+      setExpanded(null);
+      setSheetPhase("open");
+      setDragOffset(0);
+      closeTimer = null;
+    }, SLIDE_MS);
+  }
 
   // Summary state for expanded view
   const [summary, setSummary] = createSignal<string | null>(null);
@@ -254,8 +304,70 @@ export default function Feed(props: Props) {
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape" && expanded()) {
       e.preventDefault();
-      setExpanded(null);
+      closeSheet();
     }
+  }
+
+  // ── Drag-to-dismiss on the topbar grabber ──
+  function onDragPointerDown(e: PointerEvent) {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    dragPointerId = e.pointerId;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragStartY = e.clientY;
+    dragStartTime = performance.now();
+    setDragging(true);
+    setDragOffset(0);
+  }
+
+  function onDragPointerMove(e: PointerEvent) {
+    if (!dragging() || e.pointerId !== dragPointerId) return;
+    const dy = Math.max(0, e.clientY - dragStartY); // only allow downward drag
+    setDragOffset(dy);
+  }
+
+  function onDragPointerEnd(e: PointerEvent) {
+    if (e.pointerId !== dragPointerId) return;
+    dragPointerId = null;
+    const dy = dragOffset();
+    const dt = performance.now() - dragStartTime;
+    const velocity = dt > 0 ? dy / dt : 0;
+    setDragging(false);
+
+    if (dy > DISMISS_THRESHOLD || velocity > DISMISS_VELOCITY) {
+      closeSheet();
+    } else {
+      // Spring back
+      setDragOffset(0);
+    }
+  }
+
+  // Sheet transform — combines slide-up entry, drag offset, and slide-down close
+  function sheetStyle(): Record<string, string> {
+    const phase = sheetPhase();
+    if (phase === "opening") {
+      // Off-screen, no transition — first paint before flipping to "open"
+      return {
+        transform: "translateY(100%)",
+        transition: "none",
+      };
+    }
+    if (phase === "closing") {
+      return {
+        transform: "translateY(100%)",
+        transition: `transform ${SLIDE_MS}ms cubic-bezier(0.4, 0, 0.6, 1)`,
+      };
+    }
+    if (dragging()) {
+      return {
+        transform: `translateY(${dragOffset()}px)`,
+        transition: "none",
+      };
+    }
+    // At rest (or springing back after drag release)
+    return {
+      transform: "translateY(0)",
+      transition: `transform ${SLIDE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`,
+    };
   }
 
   onMount(() => {
@@ -263,6 +375,14 @@ export default function Feed(props: Props) {
   });
   onCleanup(() => {
     document.removeEventListener("keydown", onKeyDown);
+    if (closeTimer != null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    if (openRaf != null) {
+      cancelAnimationFrame(openRaf);
+      openRaf = null;
+    }
   });
 
   const isExpandedDark = createMemo(() => props.articleThemeClass === "article-dark");
@@ -317,7 +437,7 @@ export default function Feed(props: Props) {
                     return (
                       <article
                         class={`feed-card${msg.isRead ? " feed-card-read" : ""}`}
-                        onClick={() => setExpanded(msg)}
+                        onClick={() => openSheet(msg)}
                       >
                         <div class="feed-card-body">
                           <div class="feed-card-meta">
@@ -397,33 +517,26 @@ export default function Feed(props: Props) {
         {(msg) => {
           const flagged = () => msg.flag?.flagStatus === "flagged";
           return (
-            <div class="expanded-overlay">
-              <div class="expanded-topbar">
+            <div
+              class={`expanded-overlay${sheetClosing() ? " is-closing" : ""}${dragging() ? " is-dragging" : ""}`}
+              style={sheetStyle()}
+            >
+              <div
+                class="expanded-topbar"
+                onPointerDown={onDragPointerDown}
+                onPointerMove={onDragPointerMove}
+                onPointerUp={onDragPointerEnd}
+                onPointerCancel={onDragPointerEnd}
+              >
+                <div class="expanded-grabber" aria-hidden="true" />
                 <button
-                  class="header-btn"
-                  onClick={() => setExpanded(null)}
+                  class="header-btn expanded-close-btn"
+                  onClick={closeSheet}
                   title="Back to feed"
+                  onPointerDown={(e) => e.stopPropagation()}
                 >
                   <X size={20} />
                 </button>
-                <div class="expanded-topbar-actions">
-                  <button
-                    class={`feed-card-btn ${msg.isRead ? "feed-card-btn-done" : "feed-card-btn-read"}`}
-                    onClick={() =>
-                      msg.isRead ? handleMarkUnread(msg) : handleMarkRead(msg)
-                    }
-                  >
-                    <Check size={14} />
-                    <span>{msg.isRead ? "Read" : "Mark read"}</span>
-                  </button>
-                  <button
-                    class={`feed-card-btn feed-card-btn-flag${flagged() ? " flagged" : ""}`}
-                    onClick={() => handleToggleFlag(msg)}
-                  >
-                    <Flag size={14} fill={flagged() ? "currentColor" : "none"} />
-                    <span>{flagged() ? "Unflag" : "Flag"}</span>
-                  </button>
-                </div>
               </div>
 
               <div class="expanded-content">
@@ -559,6 +672,27 @@ export default function Feed(props: Props) {
                   </Show>
                 </div>
               </div>
+
+              <nav class="expanded-bottombar">
+                <button
+                  class={`nav-btn ${msg.isRead ? "nav-btn-read-done" : "nav-btn-read"}`}
+                  onClick={() =>
+                    msg.isRead ? handleMarkUnread(msg) : handleMarkRead(msg)
+                  }
+                  title={msg.isRead ? "Mark unread" : "Mark read"}
+                >
+                  <Check size={18} />
+                  <span class="nav-label">{msg.isRead ? "Read" : "Mark read"}</span>
+                </button>
+                <button
+                  class={`nav-btn nav-btn-flag${flagged() ? " flagged" : ""}`}
+                  onClick={() => handleToggleFlag(msg)}
+                  title={flagged() ? "Remove flag" : "Flag for later"}
+                >
+                  <Flag size={18} fill={flagged() ? "currentColor" : "none"} />
+                  <span class="nav-label">{flagged() ? "Unflag" : "Flag"}</span>
+                </button>
+              </nav>
             </div>
           );
         }}
