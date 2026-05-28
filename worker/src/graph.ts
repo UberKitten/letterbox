@@ -7,6 +7,9 @@ const MESSAGE_SELECT =
   "id,subject,from,receivedDateTime,body,isRead,parentFolderId,flag,categories";
 const PAGE_SIZE = 10;
 
+const MAX_RETRIES = 3;
+const MAX_RETRY_WAIT_MS = 5_000;
+
 async function graphFetch(
   path: string,
   accessToken: string,
@@ -17,7 +20,30 @@ async function graphFetch(
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
-  return fetch(`${GRAPH_BASE}${path}`, { ...options, headers });
+
+  // Retry 429 (and 503) with Retry-After when Graph provides it, otherwise
+  // exponential backoff with jitter. Capped so the client doesn't time out
+  // waiting for us.
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const res = await fetch(`${GRAPH_BASE}${path}`, { ...options, headers });
+    if (res.status !== 429 && res.status !== 503) return res;
+    if (attempt === MAX_RETRIES) return res;
+
+    const retryAfter = res.headers.get("retry-after");
+    let waitMs: number;
+    if (retryAfter) {
+      const seconds = Number(retryAfter);
+      waitMs = Number.isFinite(seconds) ? seconds * 1000 : 1000;
+    } else {
+      waitMs = Math.min(500 * Math.pow(2, attempt), MAX_RETRY_WAIT_MS);
+    }
+    waitMs = Math.min(waitMs, MAX_RETRY_WAIT_MS);
+    // Drain the body so the connection can be reused.
+    await res.arrayBuffer().catch(() => {});
+    await new Promise((r) => setTimeout(r, waitMs + Math.random() * 100));
+  }
+  // Unreachable — loop returns on success or final attempt.
+  throw new Error("graphFetch: retry loop exited unexpectedly");
 }
 
 async function getAllFolders(

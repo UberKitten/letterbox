@@ -118,7 +118,7 @@ export default function Feed(props: Props) {
   // Track ongoing fetches to prevent races on filter change
   let fetchGen = 0;
 
-  let sentinelRef: HTMLDivElement | undefined;
+  const [sentinelEl, setSentinelEl] = createSignal<HTMLDivElement | undefined>();
 
   function filterKey() {
     return JSON.stringify({
@@ -195,9 +195,13 @@ export default function Feed(props: Props) {
     loadFirstPage();
   });
 
-  // Infinite scroll: observe sentinel at the bottom
-  onMount(() => {
-    if (!sentinelRef) return;
+  // Infinite scroll: observe sentinel at the bottom.
+  // Re-attach whenever the sentinel element appears/disappears — it's inside
+  // a <Show> that only renders once messages have loaded, so it doesn't exist
+  // on initial mount.
+  createEffect(() => {
+    const el = sentinelEl();
+    if (!el) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -206,7 +210,7 @@ export default function Feed(props: Props) {
       },
       { rootMargin: "400px" },
     );
-    observer.observe(sentinelRef);
+    observer.observe(el);
     onCleanup(() => observer.disconnect());
   });
 
@@ -494,7 +498,7 @@ export default function Feed(props: Props) {
                   }}
                 </For>
 
-                <div ref={sentinelRef} class="feed-sentinel">
+                <div ref={setSentinelEl} class="feed-sentinel">
                   <Show when={loadingMore()}>
                     <div class="feed-loading-more">Loading more…</div>
                   </Show>
