@@ -18,12 +18,13 @@ import {
   type MessagePage,
 } from "../api";
 import type { FolderInfo, EmailMessage, StatusFilter } from "@letterbox/shared";
-import { Menu, Sparkles, ChevronDown, ChevronUp, Settings, X, Sun, Moon, Minimize2, Maximize2, Flag } from "lucide-solid";
+import { Menu, Sparkles, ChevronDown, ChevronUp, Settings, X, Sun, Moon, Minimize2, Maximize2, Flag, LayoutList, Newspaper } from "lucide-solid";
 import { summarizeEmail, htmlToText } from "../lib/openai";
 import FolderPicker from "./FolderPicker";
 import ArticleBody from "./ArticleBody";
 import ArticleOriginal from "./ArticleOriginal";
 import ReaderNav from "./ReaderNav";
+import Feed from "./Feed";
 
 function findFolder(folders: FolderInfo[], id: string): FolderInfo | undefined {
   for (const f of folders) {
@@ -234,12 +235,13 @@ export default function Reader() {
     }
   }
 
-  // React to index / filter / folder changes
+  // React to index / filter / folder changes (only in reader layout)
   createEffect(() => {
     const index = store.currentIndex();
     store.statusFilter();
     store.categoryFilter();
     store.selectedFolderIds();
+    if (store.layoutMode() !== "reader") return;
     showMessage(index);
   });
 
@@ -395,6 +397,16 @@ export default function Reader() {
       return;
     }
 
+    // Layout toggle works in either mode
+    if (e.key === "v") {
+      e.preventDefault();
+      store.setLayoutMode(store.layoutMode() === "feed" ? "reader" : "feed");
+      return;
+    }
+
+    // Per-article shortcuts only in reader mode (feed has its own interactions)
+    if (store.layoutMode() === "feed") return;
+
     switch (e.key) {
       case "ArrowLeft":
         e.preventDefault();
@@ -518,8 +530,26 @@ export default function Reader() {
           </Show>
         </div>
 
+        <button
+          class="header-btn header-btn-layout"
+          onClick={() =>
+            store.setLayoutMode(store.layoutMode() === "feed" ? "reader" : "feed")
+          }
+          title={
+            store.layoutMode() === "feed"
+              ? "Switch to reader view"
+              : "Switch to feed view"
+          }
+        >
+          {store.layoutMode() === "feed" ? (
+            <Newspaper size={18} />
+          ) : (
+            <LayoutList size={18} />
+          )}
+        </button>
+
         <div class="header-actions">
-          <Show when={store.totalCount() > 0}>
+          <Show when={store.layoutMode() === "reader" && store.totalCount() > 0}>
             <span class="header-position">
               {store.currentIndex() + 1} of {store.totalCount()}
             </span>
@@ -586,7 +616,11 @@ export default function Reader() {
       </Show>
 
       {/* Main Content */}
-      <div class="reader-container" ref={containerRef}>
+      <div class={`reader-container${store.layoutMode() === "feed" ? " reader-container-feed" : ""}`} ref={containerRef}>
+        <Show when={store.layoutMode() === "feed"}>
+          <Feed articleThemeClass={articleThemeClass()} />
+        </Show>
+        <Show when={store.layoutMode() === "reader"}>
         <Show
           when={!store.loading()}
           fallback={
@@ -762,17 +796,20 @@ export default function Reader() {
             </Show>
           </Show>
         </Show>
+        </Show>
       </div>
 
-      {/* Bottom Nav */}
-      <ReaderNav
-        onPrev={goPrev}
-        onNext={goNext}
-        onMarkRead={handleMarkRead}
-        onToggleFlag={handleToggleFlag}
-        undoPending={!!undoMessage()}
-        onUndo={handleUndo}
-      />
+      {/* Bottom Nav — reader mode only */}
+      <Show when={store.layoutMode() === "reader"}>
+        <ReaderNav
+          onPrev={goPrev}
+          onNext={goNext}
+          onMarkRead={handleMarkRead}
+          onToggleFlag={handleToggleFlag}
+          undoPending={!!undoMessage()}
+          onUndo={handleUndo}
+        />
+      </Show>
     </>
   );
 }

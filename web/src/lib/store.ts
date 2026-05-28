@@ -71,6 +71,16 @@ function createStore() {
     _setArticleTheme(v);
     localStorage.setItem("letterbox:articleTheme", v);
   }
+
+  // Layout: "reader" (one message at a time) vs "feed" (scrollable cards)
+  type LayoutMode = "reader" | "feed";
+  const savedLayoutMode = (localStorage.getItem("letterbox:layoutMode") || "reader") as LayoutMode;
+  const [layoutMode, _setLayoutMode] = createSignal<LayoutMode>(savedLayoutMode);
+  function setLayoutMode(v: LayoutMode) {
+    _setLayoutMode(v);
+    localStorage.setItem("letterbox:layoutMode", v);
+  }
+
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -101,6 +111,8 @@ function createStore() {
     setWideMode,
     articleTheme,
     setArticleTheme,
+    layoutMode,
+    setLayoutMode,
     openaiKey,
     setOpenaiKey,
     openaiModel,
