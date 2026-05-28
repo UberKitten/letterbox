@@ -22,6 +22,11 @@ import ArticleOriginal from "./ArticleOriginal";
 
 const PAGE_SIZE = 20;
 const SNIPPET_LEN = 280;
+// How far below the viewport bottom to start prefetching the next page.
+// Generous on purpose — by the time the sentinel is on screen we want the
+// next page already in flight (or done). Roughly 2 viewport heights at
+// phone scale, more on desktop.
+const PREFETCH_MARGIN_PX = 1500;
 
 function findFolder(folders: FolderInfo[], id: string): FolderInfo | undefined {
   for (const f of folders) {
@@ -187,6 +192,19 @@ export default function Feed(props: Props) {
     } finally {
       if (gen === fetchGen) setLoadingMore(false);
     }
+
+    // If the sentinel is still within the prefetch margin after this page
+    // landed, keep loading so a fast scroll doesn't outrun the buffer.
+    // Bounded by the totalCount / folder-empty checks above.
+    queueMicrotask(() => {
+      const el = sentinelEl();
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const viewport = window.innerHeight || document.documentElement.clientHeight;
+      if (rect.top - viewport < PREFETCH_MARGIN_PX) {
+        loadMore();
+      }
+    });
   }
 
   // Reload when filter/folder changes
@@ -208,7 +226,7 @@ export default function Feed(props: Props) {
           loadMore();
         }
       },
-      { rootMargin: "400px" },
+      { rootMargin: `${PREFETCH_MARGIN_PX}px` },
     );
     observer.observe(el);
     onCleanup(() => observer.disconnect());

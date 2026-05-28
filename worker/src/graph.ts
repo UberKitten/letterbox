@@ -5,7 +5,7 @@ import { withAuth } from "./middleware";
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const MESSAGE_SELECT =
   "id,subject,from,receivedDateTime,body,isRead,parentFolderId,flag,categories";
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 
 const MAX_RETRIES = 3;
 const MAX_RETRY_WAIT_MS = 5_000;
