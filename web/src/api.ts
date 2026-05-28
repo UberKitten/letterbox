@@ -35,31 +35,44 @@ export interface MessagePage {
   messages: any[];
   totalCount: number;
   startIndex: number;
+  nextCursor: string | null;
 }
 
 export function getMessages(params: {
   folderIds: string[];
   skip?: number;
+  before?: string | null; // ISO date cursor (preferred for infinite scroll)
+  lite?: boolean; // skip body field for faster list responses
   filter?: string;
   category?: string | null;
 }): Promise<MessagePage> {
-  const { folderIds, skip = 0, filter = "unread", category } = params;
+  const {
+    folderIds,
+    skip = 0,
+    before,
+    lite,
+    filter = "unread",
+    category,
+  } = params;
+
+  const qs = new URLSearchParams({ filter });
+  if (before) qs.set("before", before);
+  else qs.set("skip", String(skip));
+  if (lite) qs.set("lite", "true");
+  if (category) qs.set("category", category);
 
   if (folderIds.length === 1) {
-    const qs = new URLSearchParams({ skip: String(skip), filter });
-    if (category) qs.set("category", category);
     return apiFetch<MessagePage>(
       `/api/folders/${folderIds[0]}/messages?${qs}`,
     );
   }
 
-  const qs = new URLSearchParams({
-    folderIds: folderIds.join(","),
-    skip: String(skip),
-    filter,
-  });
-  if (category) qs.set("category", category);
+  qs.set("folderIds", folderIds.join(","));
   return apiFetch<MessagePage>(`/api/messages/aggregate?${qs}`);
+}
+
+export function getMessage(id: string) {
+  return apiFetch<any>(`/api/messages/${encodeURIComponent(id)}`);
 }
 
 export function markAsRead(messageId: string) {

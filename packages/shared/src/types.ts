@@ -17,7 +17,10 @@ export interface EmailMessage {
   subject: string;
   from: { emailAddress: EmailAddress };
   receivedDateTime: string;
-  body: { contentType: "html" | "text"; content: string };
+  // Omitted from list responses (lite mode). Fetch /api/messages/:id for the full body.
+  body?: { contentType: "html" | "text"; content: string };
+  // Server-trimmed plain-text excerpt, always present, ~255 chars.
+  bodyPreview?: string;
   isRead: boolean;
   parentFolderId: string;
   flag: { flagStatus: "notFlagged" | "flagged" | "complete" };

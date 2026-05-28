@@ -5,6 +5,10 @@ import { withAuth } from "./middleware";
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const MESSAGE_SELECT =
   "id,subject,from,receivedDateTime,body,isRead,parentFolderId,flag,categories";
+// Lite selection — no body. Newsletter bodies can be 100KB+ and dominate
+// list response time. bodyPreview is a server-trimmed plain-text excerpt.
+const MESSAGE_LIST_SELECT =
+  "id,subject,from,receivedDateTime,bodyPreview,isRead,parentFolderId,flag,categories";
 const PAGE_SIZE = 20;
 
 const MAX_RETRIES = 3;
@@ -131,20 +135,29 @@ export function graphRoutes(router: any) {
       const { folderId } = request.params;
       const url = new URL(request.url);
       const skip = parseInt(url.searchParams.get("skip") || "0", 10);
+      const before = url.searchParams.get("before");
+      const lite = url.searchParams.get("lite") === "true";
       const filter = url.searchParams.get("filter") || "unread";
       const category = url.searchParams.get("category");
 
       const filterStr = buildFilter(filter, category);
       const isFlagged = filter === "flagged";
-      // Fetch enough to fill a page starting at skip
-      const fetchCount = skip + PAGE_SIZE + 1;
+      const select = lite ? MESSAGE_LIST_SELECT : MESSAGE_SELECT;
+      const fetchCount = before
+        ? PAGE_SIZE + 1
+        : skip + PAGE_SIZE + 1;
 
-      let path = `/me/mailFolders/${folderId}/messages?$top=${fetchCount}&$select=${MESSAGE_SELECT}`;
+      const cursorClause = before ? `receivedDateTime lt ${before}` : null;
+      const combinedFilter = [filterStr, cursorClause]
+        .filter(Boolean)
+        .join(" and ") || null;
+
+      let path = `/me/mailFolders/${folderId}/messages?$top=${fetchCount}&$select=${select}`;
       if (!isFlagged) {
         path += `&$orderby=receivedDateTime desc`;
       }
-      if (filterStr) {
-        path += `&$filter=${filterStr}`;
+      if (combinedFilter) {
+        path += `&$filter=${encodeURIComponent(combinedFilter)}`;
       }
 
       const res = await graphFetch(path, request.accessToken);
@@ -163,16 +176,34 @@ export function graphRoutes(router: any) {
             new Date(a.receivedDateTime).getTime(),
         );
       }
-      const page = allMessages.slice(skip, skip + PAGE_SIZE);
-      const hasMore = !!data["@odata.nextLink"] || allMessages.length > skip + PAGE_SIZE;
-      const totalCount = hasMore
-        ? Math.max(allMessages.length, skip + PAGE_SIZE + 1)
-        : allMessages.length;
+
+      let page: any[];
+      let totalCount: number;
+      let nextCursor: string | null = null;
+      if (before !== null) {
+        page = allMessages.slice(0, PAGE_SIZE);
+        const hasMore = !!data["@odata.nextLink"] || allMessages.length > PAGE_SIZE;
+        totalCount = hasMore ? page.length + 1 : page.length;
+        nextCursor =
+          hasMore && page.length > 0
+            ? page[page.length - 1].receivedDateTime
+            : null;
+      } else {
+        page = allMessages.slice(skip, skip + PAGE_SIZE);
+        const hasMore = !!data["@odata.nextLink"] || allMessages.length > skip + PAGE_SIZE;
+        totalCount = hasMore
+          ? Math.max(allMessages.length, skip + PAGE_SIZE + 1)
+          : allMessages.length;
+        if (page.length > 0 && hasMore) {
+          nextCursor = page[page.length - 1].receivedDateTime;
+        }
+      }
 
       return Response.json({
         messages: page,
         totalCount,
         startIndex: skip,
+        nextCursor,
       });
     },
   );
@@ -186,26 +217,46 @@ export function graphRoutes(router: any) {
         .split(",")
         .filter(Boolean);
       const skip = parseInt(url.searchParams.get("skip") || "0", 10);
+      const before = url.searchParams.get("before"); // ISO date — cursor
+      const lite = url.searchParams.get("lite") === "true";
       const filter = url.searchParams.get("filter") || "unread";
       const category = url.searchParams.get("category");
 
       if (folderIds.length === 0) {
-        return Response.json({ messages: [], totalCount: 0, startIndex: 0 });
+        return Response.json({
+          messages: [],
+          totalCount: 0,
+          startIndex: 0,
+          nextCursor: null,
+        });
       }
 
       const filterStr = buildFilter(filter, category);
       const isFlagged = filter === "flagged";
-      const perFolder = Math.max(skip + PAGE_SIZE + 1, 25);
+      const select = lite ? MESSAGE_LIST_SELECT : MESSAGE_SELECT;
+      // With a cursor we only need PAGE_SIZE+1 candidates per folder. Without,
+      // we still need enough to satisfy skip (legacy path for Reader).
+      const perFolder = before
+        ? PAGE_SIZE + 1
+        : Math.max(skip + PAGE_SIZE + 1, 25);
+
+      // Merge cursor with existing filter — Graph wants a single $filter.
+      const cursorClause = before
+        ? `receivedDateTime lt ${before}`
+        : null;
+      const combinedFilter = [filterStr, cursorClause]
+        .filter(Boolean)
+        .join(" and ") || null;
 
       // Batch folder requests to avoid MailboxConcurrency throttling
       const folderFetchers = folderIds.map((folderId) => async () => {
         // Omit $orderby for flagged — Graph rejects flag filter + orderby combo
-        let path = `/me/mailFolders/${folderId}/messages?$top=${perFolder}&$select=${MESSAGE_SELECT}`;
+        let path = `/me/mailFolders/${folderId}/messages?$top=${perFolder}&$select=${select}`;
         if (!isFlagged) {
           path += `&$orderby=receivedDateTime desc`;
         }
-        if (filterStr) {
-          path += `&$filter=${filterStr}`;
+        if (combinedFilter) {
+          path += `&$filter=${encodeURIComponent(combinedFilter)}`;
         }
         const res = await graphFetch(path, request.accessToken);
         if (!res.ok) {
@@ -227,15 +278,35 @@ export function graphRoutes(router: any) {
           new Date(a.receivedDateTime).getTime(),
       );
 
-      const page = allMessages.slice(skip, skip + PAGE_SIZE);
-      const totalCount = anyHasMore
-        ? Math.max(allMessages.length, skip + PAGE_SIZE + 1)
-        : allMessages.length;
+      // Cursor mode: take the first PAGE_SIZE; nextCursor is the last message's date.
+      // Skip mode (legacy): slice by skip as before.
+      let page: any[];
+      let totalCount: number;
+      let nextCursor: string | null = null;
+      if (before !== null) {
+        page = allMessages.slice(0, PAGE_SIZE);
+        // hasMore if any folder still had a nextLink, or if we got > PAGE_SIZE merged.
+        const hasMore = anyHasMore || allMessages.length > PAGE_SIZE;
+        totalCount = hasMore ? page.length + 1 : page.length;
+        nextCursor =
+          hasMore && page.length > 0
+            ? page[page.length - 1].receivedDateTime
+            : null;
+      } else {
+        page = allMessages.slice(skip, skip + PAGE_SIZE);
+        totalCount = anyHasMore
+          ? Math.max(allMessages.length, skip + PAGE_SIZE + 1)
+          : allMessages.length;
+        if (page.length > 0 && (anyHasMore || allMessages.length > skip + PAGE_SIZE)) {
+          nextCursor = page[page.length - 1].receivedDateTime;
+        }
+      }
 
       return Response.json({
         messages: page,
         totalCount,
         startIndex: skip,
+        nextCursor,
       });
     },
   );
@@ -254,6 +325,24 @@ export function graphRoutes(router: any) {
       }
       const data: { value: any[] } = await res.json();
       return Response.json({ categories: data.value });
+    },
+  );
+
+  router.get(
+    "/api/messages/:messageId",
+    withAuth,
+    async (request: IRequest, env: Env) => {
+      const { messageId } = request.params;
+      const res = await graphFetch(
+        `/me/messages/${messageId}?$select=${MESSAGE_SELECT}`,
+        request.accessToken,
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        return new Response(text, { status: res.status });
+      }
+      const data = await res.json();
+      return Response.json(data);
     },
   );
 

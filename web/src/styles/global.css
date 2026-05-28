@@ -1211,6 +1211,10 @@ button {
   }
 }
 
+.expanded-body-skeleton {
+  margin-top: 0.5rem;
+}
+
 /* Layout toggle — segmented control, centered in header */
 .layout-toggle {
   position: absolute;

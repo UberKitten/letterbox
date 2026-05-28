@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import { store } from "../lib/store";
 import {
+  getMessage,
   getMessages,
   markAsRead,
   markAsUnread,
@@ -38,8 +39,12 @@ function findFolder(folders: FolderInfo[], id: string): FolderInfo | undefined {
   }
 }
 
-function snippet(html: string): string {
-  const text = htmlToText(html).replace(/\s+/g, " ").trim();
+function snippet(msg: EmailMessage): string {
+  // Prefer the server-trimmed bodyPreview (always present in lite list
+  // responses). Fall back to stripping body HTML if some legacy path
+  // populated it without bodyPreview.
+  const raw = msg.bodyPreview || (msg.body?.content ? htmlToText(msg.body.content) : "");
+  const text = raw.replace(/\s+/g, " ").trim();
   return text.length > SNIPPET_LEN ? text.slice(0, SNIPPET_LEN) + "…" : text;
 }
 
@@ -78,6 +83,10 @@ export default function Feed(props: Props) {
   let closeTimer: number | null = null;
   let openRaf: number | null = null;
 
+  // Cache full message bodies once fetched, so re-opening is instant.
+  const bodyCache = new Map<string, EmailMessage["body"]>();
+  let bodyFetchGen = 0;
+
   function openSheet(msg: EmailMessage) {
     if (closeTimer != null) {
       clearTimeout(closeTimer);
@@ -89,7 +98,32 @@ export default function Feed(props: Props) {
     }
     setDragOffset(0);
     setSheetPhase("opening");
-    setExpanded(msg);
+
+    // If the body is already cached, show it immediately. Otherwise show
+    // the lite message (sheet renders bodyPreview placeholder) and fetch.
+    const cachedBody = bodyCache.get(msg.id);
+    const initial: EmailMessage = cachedBody ? { ...msg, body: cachedBody } : msg;
+    setExpanded(initial);
+
+    if (!cachedBody) {
+      const gen = ++bodyFetchGen;
+      getMessage(msg.id)
+        .then((full) => {
+          if (gen !== bodyFetchGen) return; // user opened a different sheet
+          if (full?.body) bodyCache.set(msg.id, full.body);
+          // Merge full fields onto the currently expanded message if it's
+          // still the one we requested.
+          const cur = expanded();
+          if (cur?.id === msg.id) {
+            setExpanded({ ...cur, ...full });
+          }
+        })
+        .catch((err: any) => {
+          if (gen !== bodyFetchGen) return;
+          setError(err.message);
+        });
+    }
+
     // Next frame: flip to "open" so transition runs from translateY(100%) → 0
     openRaf = requestAnimationFrame(() => {
       openRaf = requestAnimationFrame(() => {
@@ -122,6 +156,8 @@ export default function Feed(props: Props) {
 
   // Track ongoing fetches to prevent races on filter change
   let fetchGen = 0;
+  // Date cursor for next page. null = no more pages.
+  let nextCursor: string | null = null;
 
   const [sentinelEl, setSentinelEl] = createSignal<HTMLDivElement | undefined>();
 
@@ -138,23 +174,26 @@ export default function Feed(props: Props) {
     if (folderIds.length === 0) {
       setMessages([]);
       setTotalCount(0);
+      nextCursor = null;
       return;
     }
 
     const gen = ++fetchGen;
+    nextCursor = null;
     setLoading(true);
     setError(null);
 
     try {
       const res = await getMessages({
         folderIds,
-        skip: 0,
+        lite: true,
         filter: store.statusFilter(),
         category: store.categoryFilter(),
       });
       if (gen !== fetchGen) return;
       setMessages(res.messages);
       setTotalCount(res.totalCount);
+      nextCursor = res.nextCursor;
     } catch (e: any) {
       if (gen !== fetchGen) return;
       setError(e.message);
@@ -165,27 +204,31 @@ export default function Feed(props: Props) {
 
   async function loadMore() {
     if (loadingMore() || loading()) return;
-    const current = messages();
-    if (current.length >= totalCount()) return;
+    if (nextCursor == null) return; // no more pages
     const folderIds = store.selectedFolderIds();
     if (folderIds.length === 0) return;
 
     const gen = fetchGen;
+    const cursor = nextCursor;
     setLoadingMore(true);
 
     try {
       const res = await getMessages({
         folderIds,
-        skip: current.length,
+        before: cursor,
+        lite: true,
         filter: store.statusFilter(),
         category: store.categoryFilter(),
       });
       if (gen !== fetchGen) return;
-      // De-dupe by id in case of overlap
+      const current = messages();
+      // De-dupe by id in case of overlap (cursor lt should make this rare,
+      // but date ties can still produce one).
       const seen = new Set(current.map((m) => m.id));
       const incoming = res.messages.filter((m) => !seen.has(m.id));
       setMessages([...current, ...incoming]);
-      setTotalCount(res.totalCount);
+      setTotalCount(current.length + incoming.length + (res.nextCursor ? 1 : 0));
+      nextCursor = res.nextCursor;
     } catch (e: any) {
       if (gen !== fetchGen) return;
       setError(e.message);
@@ -195,10 +238,9 @@ export default function Feed(props: Props) {
 
     // If the sentinel is still within the prefetch margin after this page
     // landed, keep loading so a fast scroll doesn't outrun the buffer.
-    // Bounded by the totalCount / folder-empty checks above.
     queueMicrotask(() => {
       const el = sentinelEl();
-      if (!el) return;
+      if (!el || nextCursor == null) return;
       const rect = el.getBoundingClientRect();
       const viewport = window.innerHeight || document.documentElement.clientHeight;
       if (rect.top - viewport < PREFETCH_MARGIN_PX) {
@@ -483,7 +525,7 @@ export default function Feed(props: Props) {
                           </div>
 
                           <h2 class="feed-card-title">{msg.subject}</h2>
-                          <p class="feed-card-snippet">{snippet(msg.body?.content || "")}</p>
+                          <p class="feed-card-snippet">{snippet(msg)}</p>
                         </div>
 
                         <div class="feed-card-actions">
@@ -646,7 +688,7 @@ export default function Feed(props: Props) {
                         <button
                           class="mode-btn mode-btn-summarize"
                           onClick={handleSummarize}
-                          disabled={summarizing()}
+                          disabled={summarizing() || !msg.body?.content}
                         >
                           <Sparkles size={13} />{" "}
                           {summarizing() ? "Summarizing..." : "Summarize"}
@@ -679,18 +721,31 @@ export default function Feed(props: Props) {
                   <hr class="article-divider" />
 
                   <Show
-                    when={store.viewMode() === "reader"}
+                    when={msg.body?.content}
                     fallback={
-                      <ArticleOriginal
-                        html={msg.body?.content || ""}
-                        dark={isExpandedDark()}
-                      />
+                      <div class="loading-skeleton expanded-body-skeleton">
+                        <div class="skeleton-line" />
+                        <div class="skeleton-line" />
+                        <div class="skeleton-line" />
+                        <div class="skeleton-line" />
+                        <div class="skeleton-line" />
+                      </div>
                     }
                   >
-                    <ArticleBody
-                      html={msg.body?.content || ""}
-                      themeClass={props.articleThemeClass}
-                    />
+                    <Show
+                      when={store.viewMode() === "reader"}
+                      fallback={
+                        <ArticleOriginal
+                          html={msg.body?.content || ""}
+                          dark={isExpandedDark()}
+                        />
+                      }
+                    >
+                      <ArticleBody
+                        html={msg.body?.content || ""}
+                        themeClass={props.articleThemeClass}
+                      />
+                    </Show>
                   </Show>
                 </div>
               </div>
