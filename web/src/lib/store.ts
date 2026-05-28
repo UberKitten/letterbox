@@ -74,7 +74,7 @@ function createStore() {
 
   // Layout: "reader" (one message at a time) vs "feed" (scrollable cards)
   type LayoutMode = "reader" | "feed";
-  const savedLayoutMode = (localStorage.getItem("letterbox:layoutMode") || "reader") as LayoutMode;
+  const savedLayoutMode = (localStorage.getItem("letterbox:layoutMode") || "feed") as LayoutMode;
   const [layoutMode, _setLayoutMode] = createSignal<LayoutMode>(savedLayoutMode);
   function setLayoutMode(v: LayoutMode) {
     _setLayoutMode(v);

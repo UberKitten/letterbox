@@ -44,9 +44,17 @@ export async function summarizeEmail(
   return data.choices?.[0]?.message?.content?.trim() || "No summary generated.";
 }
 
-// Extract readable text from HTML (strip tags)
+// Extract readable text from HTML (strip tags).
+// Newsletter HTML often opens with a giant <style> block; textContent includes
+// those, so we have to remove them (and other non-visible elements) first.
 export function htmlToText(html: string): string {
   const div = document.createElement("div");
   div.innerHTML = html;
-  return div.textContent || div.innerText || "";
+  div
+    .querySelectorAll("style, script, noscript, head, title, meta, link")
+    .forEach((el) => el.remove());
+  // Drop MSO/Outlook conditional comment wrappers and HTML comments aren't
+  // in textContent anyway, but the <style> contents inside them are when
+  // innerHTML parses them as text. Belt-and-suspenders: strip [class^="mso"].
+  return (div.textContent || div.innerText || "").replace(/\s+/g, " ").trim();
 }

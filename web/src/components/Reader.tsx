@@ -530,23 +530,26 @@ export default function Reader() {
           </Show>
         </div>
 
-        <button
-          class="header-btn header-btn-layout"
-          onClick={() =>
-            store.setLayoutMode(store.layoutMode() === "feed" ? "reader" : "feed")
-          }
-          title={
-            store.layoutMode() === "feed"
-              ? "Switch to reader view"
-              : "Switch to feed view"
-          }
-        >
-          {store.layoutMode() === "feed" ? (
-            <Newspaper size={18} />
-          ) : (
-            <LayoutList size={18} />
-          )}
-        </button>
+        <div class="layout-toggle">
+          <button
+            class={`layout-toggle-btn${store.layoutMode() === "feed" ? " active" : ""}`}
+            onClick={() => store.setLayoutMode("feed")}
+            title="Feed view"
+            aria-pressed={store.layoutMode() === "feed"}
+          >
+            <LayoutList size={15} />
+            <span>Feed</span>
+          </button>
+          <button
+            class={`layout-toggle-btn${store.layoutMode() === "reader" ? " active" : ""}`}
+            onClick={() => store.setLayoutMode("reader")}
+            title="Reader view"
+            aria-pressed={store.layoutMode() === "reader"}
+          >
+            <Newspaper size={15} />
+            <span>Reader</span>
+          </button>
+        </div>
 
         <div class="header-actions">
           <Show when={store.layoutMode() === "reader" && store.totalCount() > 0}>

@@ -286,10 +286,12 @@ export default function Feed(props: Props) {
                 <For each={[0, 1, 2]}>
                   {() => (
                     <div class="feed-card feed-card-skeleton">
-                      <div class="skeleton-line" style="width: 40%" />
-                      <div class="skeleton-line" style="width: 70%; height: 1.5em" />
-                      <div class="skeleton-line" style="width: 100%" />
-                      <div class="skeleton-line" style="width: 95%" />
+                      <div class="feed-card-body">
+                        <div class="skeleton-line" style="width: 40%" />
+                        <div class="skeleton-line" style="width: 70%; height: 1.5em" />
+                        <div class="skeleton-line" style="width: 100%" />
+                        <div class="skeleton-line" style="width: 95%" />
+                      </div>
                     </div>
                   )}
                 </For>
@@ -317,57 +319,54 @@ export default function Feed(props: Props) {
                         class={`feed-card${msg.isRead ? " feed-card-read" : ""}`}
                         onClick={() => setExpanded(msg)}
                       >
-                        <div class="feed-card-meta">
-                          <Show when={!msg.isRead}>
-                            <span class="unread-dot" />
-                          </Show>
-                          <span class="feed-card-from">
-                            {msg.from?.emailAddress?.name ||
-                              msg.from?.emailAddress?.address}
-                          </span>
-                          <span class="article-meta-dot">·</span>
-                          <span>{formatDate(msg.receivedDateTime)}</span>
-                          <Show when={folderName(msg.parentFolderId)}>
-                            {(name) => (
-                              <>
-                                <span class="article-meta-dot">·</span>
-                                <span>{name()}</span>
-                              </>
-                            )}
-                          </Show>
-                          <Show when={flagged()}>
-                            <span class="feed-card-flag-badge">
-                              <Flag size={11} fill="currentColor" />
+                        <div class="feed-card-body">
+                          <div class="feed-card-meta">
+                            <Show when={!msg.isRead}>
+                              <span class="unread-dot" />
+                            </Show>
+                            <span class="feed-card-from">
+                              {msg.from?.emailAddress?.name ||
+                                msg.from?.emailAddress?.address}
                             </span>
-                          </Show>
-                        </div>
+                            <span class="article-meta-dot">·</span>
+                            <span>{formatDate(msg.receivedDateTime)}</span>
+                            <Show when={folderName(msg.parentFolderId)}>
+                              {(name) => (
+                                <>
+                                  <span class="article-meta-dot">·</span>
+                                  <span>{name()}</span>
+                                </>
+                              )}
+                            </Show>
+                          </div>
 
-                        <h2 class="feed-card-title">{msg.subject}</h2>
-                        <p class="feed-card-snippet">{snippet(msg.body?.content || "")}</p>
+                          <h2 class="feed-card-title">{msg.subject}</h2>
+                          <p class="feed-card-snippet">{snippet(msg.body?.content || "")}</p>
+                        </div>
 
                         <div class="feed-card-actions">
                           <button
-                            class={`feed-card-btn ${msg.isRead ? "feed-card-btn-done" : "feed-card-btn-read"}`}
+                            class={`feed-card-icon-btn${msg.isRead ? " is-read" : ""}`}
                             onClick={(e) =>
                               msg.isRead
                                 ? handleMarkUnread(msg, e)
                                 : handleMarkRead(msg, e)
                             }
                             title={msg.isRead ? "Mark unread" : "Mark read"}
+                            aria-label={msg.isRead ? "Mark unread" : "Mark read"}
                           >
-                            <Check size={14} />
-                            <span>{msg.isRead ? "Read" : "Mark read"}</span>
+                            <Check size={16} />
                           </button>
                           <button
-                            class={`feed-card-btn feed-card-btn-flag${flagged() ? " flagged" : ""}`}
+                            class={`feed-card-icon-btn feed-card-icon-flag${flagged() ? " flagged" : ""}`}
                             onClick={(e) => handleToggleFlag(msg, e)}
                             title={flagged() ? "Remove flag" : "Flag for later"}
+                            aria-label={flagged() ? "Remove flag" : "Flag for later"}
                           >
                             <Flag
-                              size={14}
+                              size={16}
                               fill={flagged() ? "currentColor" : "none"}
                             />
-                            <span>{flagged() ? "Unflag" : "Flag"}</span>
                           </button>
                         </div>
                       </article>
