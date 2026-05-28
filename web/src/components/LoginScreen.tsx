@@ -9,8 +9,8 @@ export default function LoginScreen() {
           A focused reader for your email newsletters.
         </p>
         <p class="login-subtitle">
-          Outlook is great for scanning and triage. Letterbox is for when you're
-          bored and actually want to read — one post at a time, no inbox noise.
+          Ditch the social app and scroll your emails instead. A clean reading
+          experience on desktop and mobile optimized for newsletters.
         </p>
 
         <a href={getLoginUrl()} class="login-btn">
@@ -20,8 +20,7 @@ export default function LoginScreen() {
         <p class="login-accounts">
           Works with <strong>Microsoft 365</strong> work or school accounts and
           personal <strong>Outlook.com</strong>, <strong>Hotmail</strong>, or{" "}
-          <strong>Live</strong> accounts. Doesn't work with Gmail, Yahoo, iCloud,
-          or other providers.
+          <strong>Live</strong> accounts.
         </p>
 
         <a
