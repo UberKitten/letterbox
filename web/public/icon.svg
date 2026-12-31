@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Letterbox">
+  <title>Letterbox</title>
+  <defs>
+    <clipPath id="__tile_clip"><rect width="512" height="512" rx="112"/></clipPath>
+    
+    <linearGradient id="bg" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#2f6ff2"/>
+      <stop offset="55%" stop-color="#2052cc"/>
+      <stop offset="100%" stop-color="#143591"/>
+    </linearGradient>
+    <radialGradient id="lampGlow" cx="0.5" cy="0.34" r="0.55">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pageL" x1="0" y1="0" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="82%" stop-color="#f5f8ff"/>
+      <stop offset="100%" stop-color="#d4e2fc"/>
+    </linearGradient>
+    <linearGradient id="pageR" x1="1" y1="0" x2="0" y2="0.2">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="82%" stop-color="#f5f8ff"/>
+      <stop offset="100%" stop-color="#dce8fe"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fcd34d"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#__tile_clip)">
+    
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <rect width="512" height="512" fill="url(#lampGlow)"/>
+    
+    <!-- soft cover board & stacked page thickness beneath the open book -->
+    <path d="M 80 356 Q 168 334 256 364 Q 344 334 432 356 V 382 Q 344 360 256 392 Q 168 360 80 382 Z" fill="#102b73" fill-opacity="0.55"/>
+    <path d="M 86 342 Q 170 322 256 352 Q 342 322 426 342 V 366 Q 342 346 256 376 Q 170 346 86 366 Z" fill="#c7dcfe"/>
+    <!-- left open curved page -->
+    <path d="M 92 142 Q 176 122 256 158 V 354 Q 176 320 92 340 Z" fill="url(#pageL)"/>
+    <!-- right open curved page -->
+    <path d="M 420 142 Q 336 122 256 158 V 354 Q 336 320 420 340 Z" fill="url(#pageR)"/>
+    <!-- crisp center book spine crease -->
+    <line x1="256" y1="158" x2="256" y2="354" stroke="#9bbcf7" stroke-width="4"/>
+    <!-- editorial layout accents on left page (drop-cap + calm reading lines) -->
+    <rect x="122" y="176" width="38" height="38" rx="8" fill="#2563eb"/>
+    <rect x="172" y="180" width="56" height="12" rx="6" fill="#93c5fd"/>
+    <rect x="172" y="200" width="44" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="122" y="232" width="106" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="122" y="256" width="96" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="122" y="280" width="76" height="12" rx="6" fill="#dbeafe"/>
+    <!-- calm reading lines on right page (clean margin beside ribbon, full width below) -->
+    <rect x="284" y="182" width="46" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="284" y="206" width="46" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="284" y="232" width="46" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="284" y="264" width="102" height="12" rx="6" fill="#bfdbfe"/>
+    <rect x="284" y="288" width="76" height="12" rx="6" fill="#dbeafe"/>
+    <!-- warm golden-amber silk bookmark ribbon draped over right page -->
+    <path d="M 346 124 Q 364 122 386 128 V 248 L 366 231 L 346 248 Z" fill="#102b73" fill-opacity="0.16" transform="translate(0 6)"/>
+    <path d="M 344 118 Q 364 116 388 123 V 244 L 366 227 L 344 244 Z" fill="url(#ribbon)"/>
+  </g>
+  <rect x="3" y="3" width="506" height="506" rx="109" fill="none" stroke="rgba(219,234,254,0.22)" stroke-width="6"/>
+</svg>
